@@ -1,6 +1,6 @@
 -- ==========================================
---            BLOXLORD HUB v1.0
---      Features: Auto Win & Auto Rebirth
+--            BLOXLORD HUB v2.0
+--      Features: Infinite Wins, Auto Rebirth, Infinite Jump
 --        Credits: YouTube: Bloxlord
 -- ==========================================
 
@@ -10,7 +10,6 @@ local Workspace = game:GetService("Workspace")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
-local RunService = game:GetService("RunService")
 
 local LocalPlayer = Players.LocalPlayer
 local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
@@ -31,12 +30,13 @@ end
 
 -- State variables
 local States = {
-    AutoWin = false,
+    InfiniteWins = false,
     AutoRebirth = false,
-    CustomRebirthRemote = "",
-    WinDelay = 0.5,
-    RebirthDelay = 1.0
+    InfiniteJump = false
 }
+
+-- Connections
+local JumpConnection = nil
 
 -- UI Design Palette (Premium Dark Mode)
 local Colors = {
@@ -61,8 +61,8 @@ BloxlordHub.ResetOnSpawn = false
 -- Create Main Frame
 local MainFrame = Instance.new("Frame")
 MainFrame.Name = "MainFrame"
-MainFrame.Size = UDim2.new(0, 320, 0, 420)
-MainFrame.Position = UDim2.new(0.5, -160, 0.5, -210)
+MainFrame.Size = UDim2.new(0, 320, 0, 270)
+MainFrame.Position = UDim2.new(0.5, -160, 0.5, -135)
 MainFrame.BackgroundColor3 = Colors.Background
 MainFrame.BorderSizePixel = 0
 MainFrame.Parent = BloxlordHub
@@ -170,7 +170,7 @@ Subtitle.Font = Enum.Font.GothamSemibold
 Subtitle.TextXAlignment = Enum.TextXAlignment.Left
 Subtitle.Parent = Header
 
--- Minimize / Close Button (Stylish Red Circle)
+-- Minimize / Close Button (Red Circle)
 local MinButton = Instance.new("TextButton")
 MinButton.Name = "Minimize"
 MinButton.Size = UDim2.new(0, 18, 0, 18)
@@ -190,15 +190,12 @@ MinStroke.Parent = MinButton
 
 -- UI Toggle Logic (Open / Close)
 local UIMinimized = false
-local ContentContainer = Instance.new("ScrollingFrame") -- container for scrolling
+local ContentContainer = Instance.new("Frame")
 ContentContainer.Name = "Content"
 ContentContainer.Size = UDim2.new(1, -20, 1, -70)
 ContentContainer.Position = UDim2.new(0, 10, 0, 60)
 ContentContainer.BackgroundTransparency = 1
 ContentContainer.BorderSizePixel = 0
-ContentContainer.ScrollBarThickness = 4
-ContentContainer.ScrollBarImageColor3 = Colors.Border
-ContentContainer.CanvasSize = UDim2.new(0, 0, 0, 450)
 ContentContainer.Parent = MainFrame
 
 local ContentLayout = Instance.new("UIListLayout")
@@ -208,7 +205,7 @@ ContentLayout.Padding = UDim.new(0, 10)
 
 MinButton.MouseButton1Click:Connect(function()
     UIMinimized = not UIMinimized
-    local targetSize = UIMinimized and UDim2.new(0, 320, 0, 50) or UDim2.new(0, 320, 0, 420)
+    local targetSize = UIMinimized and UDim2.new(0, 320, 0, 50) or UDim2.new(0, 320, 0, 270)
     
     -- Smooth size transition
     local sizeTween = TweenService:Create(MainFrame, TweenInfo.new(0.3, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
@@ -221,47 +218,8 @@ MinButton.MouseButton1Click:Connect(function()
     HeaderPatch.Visible = not UIMinimized
 end)
 
--- Helper to make premium animated buttons
-local function createButton(name, text, color, parent, callback)
-    local button = Instance.new("TextButton")
-    button.Name = name
-    button.Size = UDim2.new(1, 0, 0, 45)
-    button.BackgroundColor3 = color
-    button.BorderSizePixel = 0
-    button.Text = text
-    button.TextColor3 = Colors.Text
-    button.TextSize = 14
-    button.Font = Enum.Font.GothamMedium
-    button.Parent = parent
-
-    local corner = Instance.new("UICorner")
-    corner.CornerRadius = UDim.new(0, 8)
-    corner.Parent = button
-
-    local stroke = Instance.new("UIStroke")
-    stroke.Thickness = 1
-    stroke.Color = Colors.Border
-    stroke.Parent = button
-
-    -- Interactive animations
-    button.MouseEnter:Connect(function()
-        TweenService:Create(button, TweenInfo.new(0.2), {
-            BackgroundColor3 = (button.BackgroundColor3 == Colors.Active) and Colors.ActiveHover or Colors.ButtonHover
-        }):Play()
-    end)
-
-    button.MouseLeave:Connect(function()
-        TweenService:Create(button, TweenInfo.new(0.2), {
-            BackgroundColor3 = (button.BackgroundColor3 == Colors.ActiveHover or button.BackgroundColor3 == Colors.Active) and Colors.Active or color
-        }):Play()
-    end)
-
-    button.MouseButton1Click:Connect(callback)
-    return button
-end
-
 -- Helper to create premium animated toggles
-local function createToggle(name, text, stateKey, parent)
+local function createToggle(name, text, stateKey, parent, customCallback)
     local frame = Instance.new("Frame")
     frame.Name = name .. "Frame"
     frame.Size = UDim2.new(1, 0, 0, 50)
@@ -328,105 +286,44 @@ local function createToggle(name, text, stateKey, parent)
     switch.MouseButton1Click:Connect(function()
         States[stateKey] = not States[stateKey]
         updateVisual()
+        if customCallback then
+            customCallback(States[stateKey])
+        end
     end)
 
     updateVisual()
-end
-
--- Helper to create Text Inputs
-local function createTextInput(name, placeholder, parent, callback)
-    local frame = Instance.new("Frame")
-    frame.Name = name .. "Frame"
-    frame.Size = UDim2.new(1, 0, 0, 50)
-    frame.BackgroundColor3 = Colors.ButtonDefault
-    frame.BorderSizePixel = 0
-    frame.Parent = parent
-
-    local frameCorner = Instance.new("UICorner")
-    frameCorner.CornerRadius = UDim.new(0, 8)
-    frameCorner.Parent = frame
-
-    local frameStroke = Instance.new("UIStroke")
-    frameStroke.Thickness = 1
-    frameStroke.Color = Colors.Border
-    frameStroke.Parent = frame
-
-    local box = Instance.new("TextBox")
-    box.Size = UDim2.new(1, -20, 1, 0)
-    box.Position = UDim2.new(0, 10, 0, 0)
-    box.BackgroundTransparency = 1
-    box.PlaceholderText = placeholder
-    box.Text = ""
-    box.PlaceholderColor3 = Colors.TextMuted
-    box.TextColor3 = Colors.Text
-    box.TextSize = 13
-    box.Font = Enum.Font.Gotham
-    box.TextXAlignment = Enum.TextXAlignment.Left
-    box.ClearTextOnFocus = false
-    box.Parent = frame
-
-    box.FocusLost:Connect(function(enterPressed)
-        callback(box.Text)
-    end)
 end
 
 -- ==========================================
 --             Populate UI Elements
 -- ==========================================
 
--- Toggles section
-createToggle("AutoWin", "Auto Wins", "AutoWin", ContentContainer)
+-- Toggle 1: Infinite Wins
+createToggle("InfiniteWins", "Infinite Wins", "InfiniteWins", ContentContainer)
+
+-- Toggle 2: Auto Rebirth
 createToggle("AutoRebirth", "Auto Rebirth", "AutoRebirth", ContentContainer)
 
--- Delay Settings (Wins & Rebirths)
-createTextInput("WinDelayInput", "Win Loop Delay (Default: 0.5s)", ContentContainer, function(val)
-    local num = tonumber(val)
-    if num then
-        States.WinDelay = num
-    end
-end)
-
-createTextInput("RebirthDelayInput", "Rebirth Loop Delay (Default: 1.0s)", ContentContainer, function(val)
-    local num = tonumber(val)
-    if num then
-        States.RebirthDelay = num
-    end
-end)
-
--- Custom Rebirth Remote Input
-createTextInput("CustomRebirth", "Custom Rebirth Remote Name (Optional)", ContentContainer, function(val)
-    States.CustomRebirthRemote = val
-end)
-
--- Utility Buttons
-createButton("TeleportWin", "Teleport to Win Zone", Colors.ButtonDefault, ContentContainer, function()
-    local char = LocalPlayer.Character
-    if not char then return end
-    local hrp = char:FindFirstChild("HumanoidRootPart")
-    if not hrp then return end
-    
-    local winPart = findWinPart()
-    if winPart then
-        hrp.CFrame = winPart.CFrame + Vector3.new(0, 3, 0)
+-- Toggle 3: Infinite Jump
+createToggle("InfiniteJump", "Infinite Jump", "InfiniteJump", ContentContainer, function(enabled)
+    if enabled then
+        -- Enable Infinite Jump connection
+        JumpConnection = UserInputService.JumpRequest:Connect(function()
+            local char = LocalPlayer.Character
+            if char then
+                local hum = char:FindFirstChildOfClass("Humanoid")
+                if hum then
+                    hum:ChangeState(Enum.HumanoidStateType.Jumping)
+                end
+            end
+        end)
     else
-        warn("No win part found! Try manual teleport.")
-    end
-end)
-
-createButton("ResetChar", "Reset Character", Colors.ButtonDefault, ContentContainer, function()
-    local char = LocalPlayer.Character
-    if char then
-        local hum = char:FindFirstChildOfClass("Humanoid")
-        if hum then
-            hum.Health = 0
+        -- Disable connection
+        if JumpConnection then
+            JumpConnection:Disconnect()
+            JumpConnection = nil
         end
     end
-end)
-
-createButton("DestroyUI", "Unload Script", Colors.Accent, ContentContainer, function()
-    States.AutoWin = false
-    States.AutoRebirth = false
-    BloxlordHub:Destroy()
 end)
 
 -- Credits Footer
@@ -444,7 +341,7 @@ Footer.Parent = ContentContainer
 -- ==========================================
 
 -- Function to search workspace for potential win pads/lines
-function findWinPart()
+local function findWinPart()
     local potentialWinNames = {
         "win", "winpad", "win_pad", "finish", "finishpad", "finish_pad", 
         "goal", "goalpad", "goal_pad", "end", "endpad", "end_pad",
@@ -488,9 +385,6 @@ local function triggerTouch(part)
     local hrp = char:FindFirstChild("HumanoidRootPart")
     if not hrp then return end
     
-    -- Locate TouchInterest inside part
-    local touchInterest = part:FindFirstChildWhichIsA("TouchTransmitter") or part:FindFirstChild("TouchInterest")
-    
     if firetouchinterest then
         -- Execute in executor environment (instantly fires touch connection)
         firetouchinterest(hrp, part, 0)
@@ -505,11 +399,11 @@ local function triggerTouch(part)
     end
 end
 
--- Auto Win Loop Thread
+-- Infinite Win Loop Thread
 task.spawn(function()
     while true do
-        task.wait(States.WinDelay)
-        if States.AutoWin then
+        task.wait(0.5) -- Fast check loop
+        if States.InfiniteWins then
             local winPart = findWinPart()
             if winPart then
                 pcall(function()
@@ -523,22 +417,9 @@ end)
 -- Auto Rebirth Loop Thread
 task.spawn(function()
     while true do
-        task.wait(States.RebirthDelay)
+        task.wait(1.0) -- Standard check loop
         if States.AutoRebirth then
             pcall(function()
-                -- Try Custom Remote if specified
-                if States.CustomRebirthRemote ~= "" then
-                    local customRemote = ReplicatedStorage:FindFirstChild(States.CustomRebirthRemote, true)
-                    if customRemote then
-                        if customRemote:IsA("RemoteEvent") then
-                            customRemote:FireServer()
-                        elseif customRemote:IsA("RemoteFunction") then
-                            customRemote:InvokeServer()
-                        end
-                        return
-                    end
-                end
-                
                 -- Auto-detect rebirth remotes
                 local found = false
                 for _, desc in ipairs(ReplicatedStorage:GetDescendants()) do
@@ -586,3 +467,4 @@ pcall(function()
         Duration = 5
     })
 end)
+
