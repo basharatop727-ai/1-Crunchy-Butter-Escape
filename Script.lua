@@ -37,6 +37,7 @@ local States = {
 
 -- Connections
 local JumpConnection = nil
+local SavedWinCFrame = nil
 
 -- UI Design Palette (Premium Dark Mode)
 local Colors = {
@@ -273,13 +274,14 @@ local function createToggle(name, text, stateKey, parent, customCallback)
     local function updateVisual()
         local isEnabled = States[stateKey]
         local targetKnobPos = isEnabled and UDim2.new(1, -23, 0.5, -10) or UDim2.new(0, 3, 0.5, -10)
-        local targetColor = isEnabled and Colors.Active or Colors.ButtonHover
+        local targetColor = isEnabled mod Colors.Active and Colors.Active or Colors.ButtonHover
+        if not isEnabled then targetColor = Colors.ButtonHover end
         
         TweenService:Create(knob, TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
             Position = targetKnobPos
         }):Play()
         TweenService:Create(switch, TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-            BackgroundColor3 = targetColor
+            BackgroundColor3 = isEnabled and Colors.Active or Colors.ButtonHover
         }):Play()
     end
 
@@ -299,7 +301,19 @@ end
 -- ==========================================
 
 -- Toggle 1: Infinite Wins
-createToggle("InfiniteWins", "Infinite Wins", "InfiniteWins", ContentContainer)
+createToggle("InfiniteWins", "Infinite Wins", "InfiniteWins", ContentContainer, function(enabled)
+    if enabled then
+        local char = LocalPlayer.Character
+        if char then
+            local hrp = char:FindFirstChild("HumanoidRootPart")
+            if hrp then
+                SavedWinCFrame = hrp.CFrame
+            end
+        end
+    else
+        SavedWinCFrame = nil
+    end
+end)
 
 -- Toggle 2: Auto Rebirth
 createToggle("AutoRebirth", "Auto Rebirth", "AutoRebirth", ContentContainer)
@@ -402,14 +416,30 @@ end
 -- Infinite Win Loop Thread
 task.spawn(function()
     while true do
-        task.wait(0.5) -- Fast check loop
+        task.wait(0.5) -- 1 second ma 2 bar (every 0.5 seconds)
         if States.InfiniteWins then
-            local winPart = findWinPart()
-            if winPart then
-                pcall(function()
-                    triggerTouch(winPart)
-                end)
-            end
+            pcall(function()
+                local char = LocalPlayer.Character
+                if char then
+                    local hrp = char:FindFirstChild("HumanoidRootPart")
+                    if hrp then
+                        -- Keep player locked to the Saved Win Pad position
+                        if SavedWinCFrame then
+                            hrp.CFrame = SavedWinCFrame
+                        end
+                        
+                        -- Find win part and trigger touch interest
+                        local winPart = findWinPart()
+                        if winPart then
+                            if not SavedWinCFrame then
+                                -- If we didn't save CFrame, teleport to winPart directly
+                                hrp.CFrame = winPart.CFrame + Vector3.new(0, 3, 0)
+                            end
+                            triggerTouch(winPart)
+                        end
+                    end
+                end
+            end)
         end
     end
 end)
@@ -420,14 +450,73 @@ task.spawn(function()
         task.wait(1.0) -- Standard check loop
         if States.AutoRebirth then
             pcall(function()
-                -- Auto-detect rebirth remotes
+                -- 1. Try to find and simulate a click on any screen Rebirth button
+                for _, guiElement in ipairs(LocalPlayer:WaitForChild("PlayerGui"):GetDescendants()) do
+                    if guiElement:IsA("TextButton") or guiElement:IsA("ImageButton") then
+                        local isRebirthBtn = false
+                        
+                        -- Check button text
+                        if guiElement:IsA("TextButton") then
+                            local text = string.lower(guiElement.Text)
+                            if string.find(text, "rebirth!") or text == "rebirth" or text == "rebirth!" then
+                                isRebirthBtn = true
+                            end
+                        end
+                        
+                        -- Check child TextLabels (for custom image buttons with text labels inside them)
+                        if not isRebirthBtn then
+                            for _, child in ipairs(guiElement:GetDescendants()) do
+                                if child:IsA("TextLabel") then
+                                    local text = string.lower(child.Text)
+                                    if string.find(text, "rebirth!") or text == "rebirth" or text == "rebirth!" then
+                                        isRebirthBtn = true
+                                        break
+                                    end
+                                end
+                            end
+                        end
+                        
+                        -- Fallback to button name if no text matched
+                        if not isRebirthBtn then
+                            local name = string.lower(guiElement.Name)
+                            if name == "rebirthbtn" or name == "rebirthbutton" or name == "rebirth" then
+                                isRebirthBtn = true
+                            end
+                        end
+                        
+                        -- Trigger the button
+                        if isRebirthBtn then
+                            pcall(function()
+                                if firesignal then
+                                    firesignal(guiElement.MouseButton1Click)
+                                    firesignal(guiElement.Activated)
+                                end
+                            end)
+                            pcall(function()
+                                guiElement:Activate()
+                            end)
+                            pcall(function()
+                                if getconnections then
+                                    for _, conn in ipairs(getconnections(guiElement.MouseButton1Click)) do
+                                        conn:Fire()
+                                    end
+                                    for _, conn in ipairs(getconnections(guiElement.Activated)) do
+                                        conn:Fire()
+                                    end
+                                end
+                            end)
+                        end
+                    end
+                end
+
+                -- 2. Auto-detect and fire ReplicatedStorage rebirth remotes
                 local found = false
                 for _, desc in ipairs(ReplicatedStorage:GetDescendants()) do
                     if desc:IsA("RemoteEvent") or desc:IsA("RemoteFunction") then
                         local nameLower = string.lower(desc.Name)
                         if string.find(nameLower, "rebirth") or string.find(nameLower, "reborn") or string.find(nameLower, "buyrebirth") then
                             if desc:IsA("RemoteEvent") then
-                                desc:FireServer(1) -- Try firing with 1 (standard multiplier)
+                                desc:FireServer(1) -- Try firing with standard multiplier
                                 desc:FireServer()  -- Try firing without arguments
                             elseif desc:IsA("RemoteFunction") then
                                 desc:InvokeServer(1)
@@ -438,7 +527,7 @@ task.spawn(function()
                     end
                 end
                 
-                -- Fallback: Try calling standard remote folders if no match in parent
+                -- Fallback: Try calling standard remote folders
                 if not found then
                     local remotesFolder = ReplicatedStorage:FindFirstChild("Remotes") or ReplicatedStorage:FindFirstChild("Events")
                     if remotesFolder then
@@ -467,4 +556,5 @@ pcall(function()
         Duration = 5
     })
 end)
+
 
