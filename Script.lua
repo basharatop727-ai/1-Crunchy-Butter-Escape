@@ -1,5 +1,5 @@
 -- ==========================================
---            BLOXLORD HUB v2.4
+--            BLOXLORD HUB v2.5
 --      Features: Infinite Wins, Auto Rebirth, Infinite Jump
 --        Credits: YouTube: Bloxlord | Designed by Basharat
 -- ==========================================
@@ -348,34 +348,57 @@ createToggle("InfiniteWins", "Infinite Wins", "InfiniteWins", ContentContainer, 
                     return val
                 end
 
-                -- Gather all potential win pads
+                -- Gather all potential win pads by scanning for TouchInterests
                 local winPads = {}
                 local potentialWinNames = {
-                    "win", "winpad", "win_pad", "finish", "finishpad", "finish_pad", 
-                    "goal", "goalpad", "goal_pad", "end", "endpad", "end_pad",
-                    "checkpoint", "trophy", "cup", "victory", "500", "32k", "pad"
+                    "win", "finish", "goal", "end", "checkpoint", "trophy", "cup", "victory", "pad"
                 }
                 
                 for _, desc in ipairs(Workspace:GetDescendants()) do
-                    if desc:IsA("BasePart") then
-                        local nameLower = string.lower(desc.Name)
-                        local isWin = false
-                        for _, matchName in ipairs(potentialWinNames) do
-                            if string.find(nameLower, matchName) then
-                                isWin = true
-                                break
+                    if desc:IsA("TouchTransmitter") or desc:IsA("TouchInterest") then
+                        local part = desc.Parent
+                        if part and part:IsA("BasePart") then
+                            local isWin = false
+                            local checkNames = {part.Name}
+                            if part.Parent then
+                                table.insert(checkNames, part.Parent.Name)
+                                if part.Parent.Parent then
+                                    table.insert(checkNames, part.Parent.Parent.Name)
+                                end
                             end
-                        end
-                        
-                        -- Check touch interests
-                        if not isWin and (desc:FindFirstChildWhichIsA("TouchTransmitter") or desc:FindFirstChild("TouchInterest")) then
-                            if string.find(nameLower, "win") or string.find(nameLower, "pad") then
-                                isWin = true
+                            
+                            -- Extract text labels in the pad or model
+                            for _, child in ipairs(part:GetDescendants()) do
+                                if child:IsA("TextLabel") then
+                                    table.insert(checkNames, child.Text)
+                                end
                             end
-                        end
-                        
-                        if isWin then
-                            table.insert(winPads, desc)
+                            if part.Parent then
+                                for _, child in ipairs(part.Parent:GetDescendants()) do
+                                    if child:IsA("TextLabel") then
+                                        table.insert(checkNames, child.Text)
+                                    end
+                                end
+                            end
+                            
+                            -- Verify if it's a win pad
+                            for _, str in ipairs(checkNames) do
+                                local lowerStr = string.lower(str)
+                                for _, kw in ipairs(potentialWinNames) do
+                                    if string.find(lowerStr, kw) then
+                                        isWin = true
+                                        break
+                                    end
+                                end
+                                if string.find(lowerStr, "%+") or string.match(lowerStr, "%d") then
+                                    isWin = true
+                                end
+                                if isWin then break end
+                            end
+                            
+                            if isWin then
+                                table.insert(winPads, part)
+                            end
                         end
                     end
                 end
@@ -660,4 +683,3 @@ pcall(function()
         Duration = 5
     })
 end)
-
