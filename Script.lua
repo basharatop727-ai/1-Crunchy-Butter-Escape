@@ -1,7 +1,7 @@
 -- ==========================================
---            BLOXLORD HUB v2.1
+--            BLOXLORD HUB v2.3
 --      Features: Infinite Wins, Auto Rebirth, Infinite Jump
---        Credits: YouTube: Bloxlord
+--        Credits: YouTube: Bloxlord | Designed by Basharat
 -- ==========================================
 
 -- Services
@@ -42,6 +42,7 @@ local States = {
 -- Connections
 local JumpConnection = nil
 local SavedWinCFrame = nil
+local LockedWinPart = nil
 
 -- UI Design Palette (Premium Dark Mode)
 local Colors = {
@@ -162,15 +163,15 @@ Title.Font = Enum.Font.GothamBold
 Title.TextXAlignment = Enum.TextXAlignment.Left
 Title.Parent = Header
 
--- Subtitle Credits
+-- Subtitle Credits (Designed by Basharat added here)
 local Subtitle = Instance.new("TextLabel")
 Subtitle.Name = "Subtitle"
-Subtitle.Size = UDim2.new(0.6, 0, 0.4, 0)
+Subtitle.Size = UDim2.new(0.85, 0, 0.4, 0)
 Subtitle.Position = UDim2.new(0, 15, 0.55, 0)
 Subtitle.BackgroundTransparency = 1
-Subtitle.Text = "YouTube: Bloxlord"
+Subtitle.Text = "YouTube: Bloxlord | Designed by Basharat"
 Subtitle.TextColor3 = Colors.Accent
-Subtitle.TextSize = 11
+Subtitle.TextSize = 10
 Subtitle.Font = Enum.Font.GothamSemibold
 Subtitle.TextXAlignment = Enum.TextXAlignment.Left
 Subtitle.Parent = Header
@@ -310,11 +311,57 @@ createToggle("InfiniteWins", "Infinite Wins", "InfiniteWins", ContentContainer, 
         if char then
             local hrp = char:FindFirstChild("HumanoidRootPart")
             if hrp then
-                SavedWinCFrame = hrp.CFrame
+                -- Locate the closest win pad/checkpoint in the workspace
+                local closestPart = nil
+                local closestDist = math.huge
+                local potentialWinNames = {
+                    "win", "winpad", "win_pad", "finish", "finishpad", "finish_pad", 
+                    "goal", "goalpad", "goal_pad", "end", "endpad", "end_pad",
+                    "checkpoint", "trophy", "cup", "victory", "500", "32k", "pad"
+                }
+                
+                for _, desc in ipairs(Workspace:GetDescendants()) do
+                    if desc:IsA("BasePart") then
+                        local nameLower = string.lower(desc.Name)
+                        local isWin = false
+                        for _, matchName in ipairs(potentialWinNames) do
+                            if string.find(nameLower, matchName) then
+                                isWin = true
+                                break
+                            end
+                        end
+                        
+                        -- Check for touch interest
+                        if not isWin and (desc:FindFirstChildWhichIsA("TouchTransmitter") or desc:FindFirstChild("TouchInterest")) then
+                            if string.find(nameLower, "win") or string.find(nameLower, "pad") then
+                                isWin = true
+                            end
+                        end
+                        
+                        if isWin then
+                            local dist = (desc.Position - hrp.Position).Magnitude
+                            if dist < closestDist then
+                                closestDist = dist
+                                closestPart = desc
+                            end
+                        end
+                    end
+                end
+                
+                if closestPart then
+                    LockedWinPart = closestPart
+                    -- Teleport slightly above the pad to trigger touch
+                    SavedWinCFrame = closestPart.CFrame + Vector3.new(0, 3, 0)
+                else
+                    -- Fallback: Use current character position
+                    SavedWinCFrame = hrp.CFrame
+                    LockedWinPart = nil
+                end
             end
         end
     else
         SavedWinCFrame = nil
+        LockedWinPart = nil
     end
 end)
 
@@ -357,44 +404,6 @@ Footer.Parent = ContentContainer
 --          Automation Core Logic
 -- ==========================================
 
--- Function to search workspace for potential win pads/lines
-local function findWinPart()
-    local potentialWinNames = {
-        "win", "winpad", "win_pad", "finish", "finishpad", "finish_pad", 
-        "goal", "goalpad", "goal_pad", "end", "endpad", "end_pad",
-        "checkpoint", "trophy", "cup", "victory"
-    }
-    
-    -- Scan workspace for parts matching name
-    for _, desc in ipairs(Workspace:GetDescendants()) do
-        if desc:IsA("BasePart") then
-            local nameLower = string.lower(desc.Name)
-            for _, matchName in ipairs(potentialWinNames) do
-                if string.find(nameLower, matchName) then
-                    return desc
-                end
-            end
-        end
-    end
-    
-    -- Fallback: Look for TouchTransmitter/TouchInterest in workspace
-    for _, desc in ipairs(Workspace:GetDescendants()) do
-        if desc:IsA("TouchTransmitter") or desc:IsA("TouchInterest") then
-            local p = desc.Parent
-            if p and p:IsA("BasePart") then
-                local nameLower = string.lower(p.Name)
-                for _, matchName in ipairs(potentialWinNames) do
-                    if string.find(nameLower, matchName) then
-                        return p
-                    end
-                end
-            end
-        end
-    end
-    
-    return nil
-end
-
 -- Safe Touch Interest firing helper
 local function triggerTouch(part)
     local char = LocalPlayer.Character
@@ -426,19 +435,34 @@ task.spawn(function()
                 if char then
                     local hrp = char:FindFirstChild("HumanoidRootPart")
                     if hrp then
-                        -- Keep player locked to the Saved Win Pad position
+                        -- Teleport player to the locked win pad location
                         if SavedWinCFrame then
                             hrp.CFrame = SavedWinCFrame
                         end
                         
-                        -- Find win part and trigger touch interest
-                        local winPart = findWinPart()
-                        if winPart then
-                            if not SavedWinCFrame then
-                                -- If we didn't save CFrame, teleport to winPart directly
-                                hrp.CFrame = winPart.CFrame + Vector3.new(0, 3, 0)
+                        -- Fire touch interest
+                        if LockedWinPart and LockedWinPart.Parent then
+                            triggerTouch(LockedWinPart)
+                        else
+                            -- Fallback: If LockedWinPart is deleted, scan for one near the teleport location
+                            local potentialWinNames = {"win", "winpad", "win_pad", "finish", "checkpoint", "pad"}
+                            for _, desc in ipairs(Workspace:GetDescendants()) do
+                                if desc:IsA("BasePart") and (desc.Position - hrp.Position).Magnitude < 15 then
+                                    local nameLower = string.lower(desc.Name)
+                                    local match = false
+                                    for _, matchName in ipairs(potentialWinNames) do
+                                        if string.find(nameLower, matchName) then
+                                            match = true
+                                            break
+                                        end
+                                    end
+                                    if match then
+                                        LockedWinPart = desc
+                                        triggerTouch(desc)
+                                        break
+                                    end
+                                end
                             end
-                            triggerTouch(winPart)
                         end
                     end
                 end
