@@ -1,5 +1,5 @@
 -- ==========================================
---            BLOXLORD HUB v2.3
+--            BLOXLORD HUB v2.4
 --      Features: Infinite Wins, Auto Rebirth, Infinite Jump
 --        Credits: YouTube: Bloxlord | Designed by Basharat
 -- ==========================================
@@ -163,7 +163,7 @@ Title.Font = Enum.Font.GothamBold
 Title.TextXAlignment = Enum.TextXAlignment.Left
 Title.Parent = Header
 
--- Subtitle Credits (Designed by Basharat added here)
+-- Subtitle Credits
 local Subtitle = Instance.new("TextLabel")
 Subtitle.Name = "Subtitle"
 Subtitle.Size = UDim2.new(0.85, 0, 0.4, 0)
@@ -311,9 +311,45 @@ createToggle("InfiniteWins", "Infinite Wins", "InfiniteWins", ContentContainer, 
         if char then
             local hrp = char:FindFirstChild("HumanoidRootPart")
             if hrp then
-                -- Locate the closest win pad/checkpoint in the workspace
-                local closestPart = nil
-                local closestDist = math.huge
+                -- Helper to estimate win value of a pad
+                local function getPadValue(part)
+                    local val = 0
+                    local names = {part.Name}
+                    for _, d in ipairs(part:GetDescendants()) do
+                        if d:IsA("TextLabel") then table.insert(names, d.Text) end
+                    end
+                    if part.Parent then
+                        table.insert(names, part.Parent.Name)
+                        for _, d in ipairs(part.Parent:GetDescendants()) do
+                            if d:IsA("TextLabel") then table.insert(names, d.Text) end
+                        end
+                    end
+                    for _, str in ipairs(names) do
+                        local cleaned = string.lower(str)
+                        -- Extract numbers and multipliers (k = thousands, m = millions)
+                        local numStr = string.match(cleaned, "([%d%.]+)%s*[kK]")
+                        if numStr then
+                            local num = tonumber(numStr)
+                            if num then val = math.max(val, num * 1000) end
+                        else
+                            numStr = string.match(cleaned, "([%d%.]+)%s*[mM]")
+                            if numStr then
+                                local num = tonumber(numStr)
+                                if num then val = math.max(val, num * 1000000) end
+                            else
+                                numStr = string.match(cleaned, "%+?([%d%.]+)")
+                                if numStr then
+                                    local num = tonumber(numStr)
+                                    if num then val = math.max(val, num) end
+                                end
+                            end
+                        end
+                    end
+                    return val
+                end
+
+                -- Gather all potential win pads
+                local winPads = {}
                 local potentialWinNames = {
                     "win", "winpad", "win_pad", "finish", "finishpad", "finish_pad", 
                     "goal", "goalpad", "goal_pad", "end", "endpad", "end_pad",
@@ -331,7 +367,7 @@ createToggle("InfiniteWins", "Infinite Wins", "InfiniteWins", ContentContainer, 
                             end
                         end
                         
-                        -- Check for touch interest
+                        -- Check touch interests
                         if not isWin and (desc:FindFirstChildWhichIsA("TouchTransmitter") or desc:FindFirstChild("TouchInterest")) then
                             if string.find(nameLower, "win") or string.find(nameLower, "pad") then
                                 isWin = true
@@ -339,21 +375,62 @@ createToggle("InfiniteWins", "Infinite Wins", "InfiniteWins", ContentContainer, 
                         end
                         
                         if isWin then
-                            local dist = (desc.Position - hrp.Position).Magnitude
-                            if dist < closestDist then
-                                closestDist = dist
-                                closestPart = desc
-                            end
+                            table.insert(winPads, desc)
                         end
                     end
                 end
                 
-                if closestPart then
-                    LockedWinPart = closestPart
-                    -- Teleport slightly above the pad to trigger touch
-                    SavedWinCFrame = closestPart.CFrame + Vector3.new(0, 3, 0)
+                -- Decide which win pad to farm
+                local targetPad = nil
+                
+                -- Method 1: Check if there is any win pad within 35 studs of the player (manual selection)
+                local closestPad = nil
+                local closestDist = 35 -- Max distance to consider it "standing next to"
+                for _, pad in ipairs(winPads) do
+                    local dist = (pad.Position - hrp.Position).Magnitude
+                    if dist < closestDist then
+                        closestDist = dist
+                        closestPad = pad
+                    end
+                end
+                
+                if closestPad then
+                    targetPad = closestPad
                 else
-                    -- Fallback: Use current character position
+                    -- Method 2: Automatically find the win pad with the highest win value (like +500 or +32k)
+                    local highestValue = -1
+                    local highestPad = nil
+                    for _, pad in ipairs(winPads) do
+                        local padVal = getPadValue(pad)
+                        if padVal > highestValue then
+                            highestValue = padVal
+                            highestPad = pad
+                        end
+                    end
+                    
+                    if highestPad and highestValue > 0 then
+                        targetPad = highestPad
+                    else
+                        -- Method 3: Fallback to the closest win pad in the entire game
+                        local absoluteClosestPad = nil
+                        local absoluteClosestDist = math.huge
+                        for _, pad in ipairs(winPads) do
+                            local dist = (pad.Position - hrp.Position).Magnitude
+                            if dist < absoluteClosestDist then
+                                absoluteClosestDist = dist
+                                absoluteClosestPad = pad
+                            end
+                        end
+                        targetPad = absoluteClosestPad
+                    end
+                end
+                
+                -- Set targets
+                if targetPad then
+                    LockedWinPart = targetPad
+                    -- Teleport slightly above the pad to trigger touch
+                    SavedWinCFrame = targetPad.CFrame + Vector3.new(0, 3, 0)
+                else
                     SavedWinCFrame = hrp.CFrame
                     LockedWinPart = nil
                 end
@@ -583,3 +660,4 @@ pcall(function()
         Duration = 5
     })
 end)
+
