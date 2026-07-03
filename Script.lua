@@ -1,5 +1,5 @@
 -- ==========================================
---            BLOXLORD HUB v2.0
+--            BLOXLORD HUB v2.1
 --      Features: Infinite Wins, Auto Rebirth, Infinite Jump
 --        Credits: YouTube: Bloxlord
 -- ==========================================
@@ -12,6 +12,10 @@ local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 
 local LocalPlayer = Players.LocalPlayer
+if not LocalPlayer then
+    Players:GetPropertyChangedSignal("LocalPlayer"):Wait()
+    LocalPlayer = Players.LocalPlayer
+end
 local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
 
 -- Attempt to parent to CoreGui (standard for executors), fallback to PlayerGui
@@ -274,14 +278,13 @@ local function createToggle(name, text, stateKey, parent, customCallback)
     local function updateVisual()
         local isEnabled = States[stateKey]
         local targetKnobPos = isEnabled and UDim2.new(1, -23, 0.5, -10) or UDim2.new(0, 3, 0.5, -10)
-        local targetColor = isEnabled mod Colors.Active and Colors.Active or Colors.ButtonHover
-        if not isEnabled then targetColor = Colors.ButtonHover end
+        local targetColor = isEnabled and Colors.Active or Colors.ButtonHover
         
         TweenService:Create(knob, TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
             Position = targetKnobPos
         }):Play()
         TweenService:Create(switch, TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-            BackgroundColor3 = isEnabled and Colors.Active or Colors.ButtonHover
+            BackgroundColor3 = targetColor
         }):Play()
     end
 
